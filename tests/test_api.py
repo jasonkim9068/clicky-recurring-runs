@@ -89,3 +89,62 @@ def test_schedule_rejects_timezone_free_start_time(client):
 def test_unknown_schedule_returns_not_found(client):
     response = client.post("/schedules/missing/pause")
     assert response.status_code == 404
+
+
+def test_resume_enabled_schedule_preserves_due_occurrences(client):
+    schedule = create_due_schedule(client)
+
+    resumed = client.post("/schedules/{}/resume".format(schedule["id"]))
+    assert resumed.status_code == 200
+    assert resumed.json()["enabled"] is True
+    assert resumed.json()["next_run_at"] == schedule["next_run_at"]
+
+    tick = client.post("/scheduler/tick", json={"at": "2026-10-21T12:05:00Z"})
+    assert tick.status_code == 200
+    assert tick.json()["count"] == 3
+    assert [run["occurrence_at"] for run in tick.json()["created"]] == [
+        "2026-10-21T10:00:00Z",
+        "2026-10-21T11:00:00Z",
+        "2026-10-21T12:00:00Z",
+    ]
+
+
+def test_pause_and_resume_are_idempotent(client, monkeypatch):
+    from datetime import timedelta
+
+    import app.main
+
+    class Clock(datetime):
+        current = datetime(2026, 10, 21, 12, tzinfo=timezone.utc)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    monkeypatch.setattr(app.main, "datetime", Clock)
+    schedule = create_due_schedule(client)
+
+    paused = client.post("/schedules/{}/pause".format(schedule["id"]))
+    assert paused.status_code == 200
+    assert paused.json()["enabled"] is False
+    assert paused.json()["next_run_at"] == schedule["next_run_at"]
+    Clock.current += timedelta(minutes=5)
+
+    repeated_pause = client.post("/schedules/{}/pause".format(schedule["id"]))
+    assert repeated_pause.status_code == 200
+    assert repeated_pause.json() == paused.json()
+
+    resumed = client.post("/schedules/{}/resume".format(schedule["id"]))
+    assert resumed.status_code == 200
+    assert resumed.json()["enabled"] is True
+    assert resumed.json()["next_run_at"] == "2026-10-21T13:05:00Z"
+
+    Clock.current += timedelta(minutes=5)
+    repeated_resume = client.post("/schedules/{}/resume".format(schedule["id"]))
+    assert repeated_resume.status_code == 200
+    assert repeated_resume.json() == resumed.json()
+
+
+def test_unknown_schedule_resume_returns_not_found(client):
+    response = client.post("/schedules/missing/resume")
+    assert response.status_code == 404

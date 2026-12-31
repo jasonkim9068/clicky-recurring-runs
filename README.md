@@ -10,7 +10,7 @@ HeyClicky is a voice-first interface for AI agents on the Mac. This demo explore
 - **Ticks enqueue due work.** `POST /scheduler/tick` uses the current UTC time, or `at` if you send one. There is no background loop: nothing is queued until a tick runs.
 - **Duplicate occurrences are blocked.** A tick takes SQLite `BEGIN IMMEDIATE`. `UNIQUE (schedule_id, occurrence_at)` plus `ON CONFLICT DO NOTHING` stop a second row for the same occurrence. Tests fire 8 concurrent ticks and expect one run.
 - **Catch-up is capped.** One tick creates at most 500 occurrences across schedules.
-- **Pause and resume.** Pause stops ticks from enqueueing that schedule. Resume sets `next_run_at` to now plus one interval, so missed slots are not replayed.
+- **Pause and resume.** Pause stops ticks from enqueueing that schedule. Resuming a paused schedule sets `next_run_at` to now plus one interval, so missed slots are not replayed. Repeated pause or resume requests leave the schedule unchanged.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ HTTP  FastAPI (app/main.py)
 | `POST` | `/schedules` | Create a schedule (`201`) |
 | `GET` | `/schedules` | List schedules and `next_run_at` |
 | `POST` | `/schedules/{id}/pause` | Disable a schedule |
-| `POST` | `/schedules/{id}/resume` | Enable it with a fresh interval |
+| `POST` | `/schedules/{id}/resume` | Enable a paused schedule with a fresh interval |
 | `POST` | `/scheduler/tick` | Enqueue due occurrences |
 | `GET` | `/runs` | List queued runs. Optional `schedule_id`. `limit` default 100, max 500 |
 

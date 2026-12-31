@@ -144,6 +144,10 @@ def change_schedule(schedule_id: str, enabled: bool, now: datetime) -> Optional[
         if row is None:
             connection.rollback()
             return None
+        # A retry must not reset an already enabled schedule or skip due runs.
+        if bool(row["enabled"]) == enabled:
+            connection.commit()
+            return schedule_payload(row)
         if enabled:
             next_run = now + timedelta(minutes=row["every_minutes"])
             connection.execute(
